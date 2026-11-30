@@ -1,0 +1,37 @@
+:root {
+  --sap-shell-bg: #354a5f;
+  --sap-primary: #0a6ed1;
+  --sap-primary-hover: #0854a0;
+  --sap-bg: #f5f6f7;
+  --sap-card-bg: #ffffff;
+  --sap-border: #d9d9d9;
+  --sap-text: #32363a;
+  --sap-muted: #6a6d70;
+  --sap-success: #107e3e;
+  --sap-success-bg: #e5f5ec;
+  --sap-info-bg: #ebf5ff;
+  --sap-error: #bb0000;
+  --mes-accent: #0f766e;
+  --mes-bg: #f0fdfa;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  font-family: "72", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  background-color: var(--sap-bg);
+  color: var(--sap-text);
+  line-height: 1.45;
+}
+
+code {
+  background: #eef1f4;
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-family: Consolas, "Courier New", monospace;
+  font-size: 0.88em;
+}
