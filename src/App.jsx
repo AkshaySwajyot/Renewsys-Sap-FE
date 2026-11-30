@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 import "./App.css";
 
-const API_BASE = import.meta.env.VITE_API_BASE_URL || "http://localhost:8080/api";
+const API_BASE = import.meta.env.VITE_API_BASE_URL || "https://sap.hub.swajyot.co.in:9096/api";
 
 const TCODE_MAP = {
   "": "SMEN",
