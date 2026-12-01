@@ -26,6 +26,7 @@ const TCODE_MAP = {
   CO01: "CO01",
   CO02: "CO02",
   CO03: "CO02",
+  CO14: "CO14",
   MM03: "MM03",
   WE02: "WE02",
   WE05: "WE02",
@@ -38,8 +39,9 @@ const TITLE_MAP = {
   SMEN: "SAP Easy Access  -  User Menu",
   CO01: "Production order Create: Header",
   CO02: "Production Order Information System (CO02 / COOIS)",
+  CO14: "Display MES Order Acknowledgments & Work Reports (CO14)",
   MM03: "Display Material & BOM (MM03 / CS03)",
-  WE02: "IDoc List  -  SAP Integration Monitor (WE02)",
+  WE02: "IDoc / REST List  -  SAP Integration Monitor (WE02)",
   SM59: "Configuration of RFC / REST Connections & API Security (SM59)",
   SU01: "User Maintenance & Security Audit Log (SU01 / SM20)"
 };
@@ -52,20 +54,19 @@ export default function App() {
   const [loginForm, setLoginForm] = useState({ username: "PLANT_MGR", password: "", client: "100" });
   const [loginError, setLoginError] = useState("");
 
-  const [systemView, setSystemView] = useState("SAP_GUI");
   const [tcode, setTcode] = useState("SMEN");
   const [okCode, setOkCode] = useState("");
   const [co01Tab, setCo01Tab] = useState("header");
   const [apiOnline, setApiOnline] = useState(false);
   const [statusMsg, setStatusMsg] = useState({
-    text: "Logged in. Enter a T-Code (CO01, CO02, MM03, WE02, SM59, SU01) or use SAP Menu.",
+    text: "Logged in. Enter a T-Code (CO01, CO02, CO14, MM03, WE02, SM59, SU01) or use SAP Menu.",
     isError: false
   });
 
   const [materials, setMaterials] = useState([]);
   const [orders, setOrders] = useState([]);
   const [idocs, setIdocs] = useState([]);
-  const [mesOrders, setMesOrders] = useState([]);
+  const [workReports, setWorkReports] = useState([]);
   const [selectedDocnum, setSelectedDocnum] = useState(null);
 
   // Admin state (SM59, SU01, SM20)
@@ -83,7 +84,6 @@ export default function App() {
     gltrp: twoDaysLater,
     protocol: "REST"
   });
-  const [mesInputs, setMesInputs] = useState({});
 
   const notify = (text, isError = false) => setStatusMsg({ text, isError });
 
@@ -93,15 +93,15 @@ export default function App() {
     if (!session?.token) return;
     try {
       const headers = authHeaders();
-      const [matRes, ordRes, mesRes] = await Promise.all([
+      const [matRes, ordRes, repRes] = await Promise.all([
         axios.get(`${API_BASE}/materials`, { headers }).catch(() => ({ data: { materials: [] } })),
         axios.get(`${API_BASE}/orders`, { headers }).catch(() => ({ data: { orders: [] } })),
-        axios.get(`${API_BASE}/mes/orders`).catch(() => ({ data: { mesOrders: [] } }))
+        axios.get(`${API_BASE}/work-reports`, { headers }).catch(() => ({ data: { reports: [] } }))
       ]);
 
       setMaterials(matRes.data.materials || []);
       setOrders(ordRes.data.orders || []);
-      setMesOrders(mesRes.data.mesOrders || []);
+      setWorkReports(repRes.data.reports || []);
 
       const idocRes = await axios.get(`${API_BASE}/idocs`, { headers }).catch(() => ({ data: { idocs: [] } }));
       const fetchedIdocs = idocRes.data.idocs || [];
@@ -111,9 +111,9 @@ export default function App() {
       }
 
       // Admin endpoints (only succeed if authorized)
-      axios.get(`${API_BASE}/admin/sm59`, { headers }).then((r) => setSm59(r.data)).catch(() => {});
-      axios.get(`${API_BASE}/admin/users`, { headers }).then((r) => setUsers(r.data.users || [])).catch(() => {});
-      axios.get(`${API_BASE}/admin/audit`, { headers }).then((r) => setAuditLogs(r.data.logs || [])).catch(() => {});
+      axios.get(`${API_BASE}/admin/sm59`, { headers }).then((r) => setSm59(r.data)).catch(() => { });
+      axios.get(`${API_BASE}/admin/users`, { headers }).then((r) => setUsers(r.data.users || [])).catch(() => { });
+      axios.get(`${API_BASE}/admin/audit`, { headers }).then((r) => setAuditLogs(r.data.logs || [])).catch(() => { });
 
       setApiOnline(true);
     } catch {
@@ -156,19 +156,13 @@ export default function App() {
   const executeOkCode = (e) => {
     e.preventDefault();
     const raw = okCode.trim().toUpperCase();
-    if (raw === "MES" || raw === "/NMES") {
-      setSystemView("MES");
-      setOkCode("");
-      return;
-    }
     const cleaned = raw.replace(/^\/N/, "");
     if (TCODE_MAP[cleaned]) {
-      setSystemView("SAP_GUI");
       setTcode(TCODE_MAP[cleaned]);
       notify(`Transaction ${raw || "/n"} started.`);
       setOkCode("");
     } else {
-      notify(`Transaction ${raw} does not exist. Try CO01, CO02, MM03, WE02, SM59, SU01, or /n.`, true);
+      notify(`Transaction ${raw} does not exist. Try CO01, CO02, CO14, MM03, WE02, SM59, SU01, or /n.`, true);
     }
   };
 
@@ -337,21 +331,12 @@ export default function App() {
 
   return (
     <div>
-      {/* Top Simulator Switcher */}
+      {/* Top SAP System Header */}
       <div className="sys-switcher">
         <div className="sys-switcher-tabs">
-          <button
-            className={`sys-btn ${systemView === "SAP_GUI" ? "active-sap" : ""}`}
-            onClick={() => setSystemView("SAP_GUI")}
-          >
-            1. SAP ERP (User: {session.username} · {session.role})
-          </button>
-          <button
-            className={`sys-btn ${systemView === "MES" ? "active-mes" : ""}`}
-            onClick={() => setSystemView("MES")}
-          >
-            2. Built-in MES Simulator [{mesOrders.length}]
-          </button>
+          <span className="sys-btn active-sap" style={{ cursor: "default" }}>
+            SAP S/4HANA ERP (Client 100 · User: {session.username} · {session.role})
+          </span>
         </div>
         <div className="sys-right">
           <span className="api-dot">
@@ -369,9 +354,7 @@ export default function App() {
         </div>
       </div>
 
-      {/* === SYSTEM 1: AUTHENTIC SAP GUI === */}
-      {systemView === "SAP_GUI" && (
-        <div className="sapgui-window">
+      <div className="sapgui-window">
           <div className="sapgui-menubar">
             <span>Order</span>
             <span>Edit</span>
@@ -425,6 +408,9 @@ export default function App() {
             <button className={`sapgui-btn ${tcode === "CO02" ? "sapgui-btn-primary" : ""}`} onClick={() => setTcode("CO02")}>
               Orders &amp; Release (CO02)
             </button>
+            <button className={`sapgui-btn ${tcode === "CO14" ? "sapgui-btn-primary" : ""}`} onClick={() => setTcode("CO14")}>
+              MES Work Reports (CO14) [{workReports.length}]
+            </button>
             <button className={`sapgui-btn ${tcode === "MM03" ? "sapgui-btn-primary" : ""}`} onClick={() => setTcode("MM03")}>
               Material &amp; BOM (MM03)
             </button>
@@ -456,6 +442,10 @@ export default function App() {
                   <div className={`tree-item ${tcode === "CO02" ? "active" : ""}`} onClick={() => setTcode("CO02")}>
                     <FileText size={13} color="#0a6ed1" />
                     <span className="tree-tcode">CO02</span> Change / Release Order
+                  </div>
+                  <div className={`tree-item ${tcode === "CO14" ? "active" : ""}`} onClick={() => setTcode("CO14")}>
+                    <FileText size={13} color="#0a6ed1" />
+                    <span className="tree-tcode">CO14</span> MES Work Reports
                   </div>
                 </div>
 
@@ -587,7 +577,7 @@ export default function App() {
                   <table className="alv-table">
                     <thead>
                       <tr>
-                        <th>Order (AUFNR)</th><th>Material</th><th>Description</th><th>Target Qty</th><th>Yield / Scrap</th><th>Status</th><th>Protocol</th><th>Action</th>
+                        <th>Order (AUFNR)</th><th>Material</th><th>Description</th><th>Target Qty</th><th>Yield / Scrap</th><th>SAP Status</th><th>MES Ack Status</th><th>Action</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -599,7 +589,12 @@ export default function App() {
                           <td>{o.gamng} {o.gmein}</td>
                           <td>{o.igmng} / {o.iasmg}</td>
                           <td><span className={`sap-badge badge-${o.status.toLowerCase()}`}>{o.status}</span></td>
-                          <td><code>{o.protocol}</code></td>
+                          <td>
+                            <span className={`sap-badge ${o.mesAckStatus === "COMPLETED" ? "badge-cnf" : o.mesAckStatus ? "badge-rel" : "badge-crtd"}`}>
+                              {o.mesAckStatus || (o.mesSynced ? "SENT_TO_MES" : "NOT_SENT")}
+                            </span>
+                            {o.mesWorkOrderId && <div style={{ fontSize: 10, color: "#475569" }}>{o.mesWorkOrderId}</div>}
+                          </td>
                           <td>
                             <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
                               {o.status === "CRTD" ? (
@@ -607,10 +602,7 @@ export default function App() {
                                   <Flag size={12} color="#15803d" /> Release &amp; Send ({o.protocol})
                                 </button>
                               ) : (
-                                <button className="sapgui-btn" onClick={() => setSystemView("MES")}>Open in MES →</button>
-                              )}
-                              {o.status !== "CNF" && (
-                                <button className="sapgui-btn" onClick={() => handleSimulateWorkflow(o.aufnr)}>Auto-Complete Workflow</button>
+                                <button className="sapgui-btn" onClick={() => setTcode("CO14")}>View Work Reports (CO14)</button>
                               )}
                             </div>
                           </td>
@@ -618,6 +610,46 @@ export default function App() {
                       ))}
                     </tbody>
                   </table>
+                </div>
+              )}
+
+              {/* CO14: MES ACKNOWLEDGMENTS & WORK REPORTS */}
+              {tcode === "CO14" && (
+                <div className="sapgui-groupbox">
+                  <div className="sapgui-groupbox-title">CO14 — Inbound MES Order Acknowledgments &amp; Work Reports</div>
+                  {workReports.length === 0 ? (
+                    <p style={{ fontSize: 12 }}>
+                      No MES acknowledgments or work reports received yet. Once the external MES calls <code>POST /api/ext/acknowledgments</code> or <code>POST /api/ext/confirmations</code>, every report appears here.
+                    </p>
+                  ) : (
+                    <table className="alv-table">
+                      <thead>
+                        <tr>
+                          <th>Time</th><th>Type</th><th>SAP Order</th><th>MES WO ID</th><th>Op / Work Center</th><th>Yield / Scrap</th><th>Reason / Hrs / Operator</th><th>Remarks</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {workReports.map((r) => (
+                          <tr key={r.id}>
+                            <td style={{ fontSize: 11 }}>{new Date(r.receivedAt).toLocaleString()}</td>
+                            <td>
+                              <span className={`sap-badge ${r.reportType === "ORDER_ACK" ? "badge-rel" : "badge-cnf"}`}>
+                                {r.reportType}
+                              </span>
+                            </td>
+                            <td><code>{r.aufnr}</code></td>
+                            <td><code>{r.mesWorkOrderId || "-"}</code></td>
+                            <td>{r.operationNo || "-"} / {r.workCenter || "-"}</td>
+                            <td><strong>{r.yieldQty}</strong> good / <strong>{r.scrapQty}</strong> scrap</td>
+                            <td style={{ fontSize: 11 }}>
+                              {r.varianceReason || "-"} · {r.machineHours || 0}h · {r.operatorId || "-"}
+                            </td>
+                            <td>{r.remarks || "-"}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  )}
                 </div>
               )}
 
@@ -703,10 +735,10 @@ export default function App() {
                   <div className="sapgui-groupbox">
                     <div className="sapgui-groupbox-title">External MES Integration Contract (Share with Your Friend&apos;s MES)</div>
                     <div style={{ fontSize: 12, lineHeight: 1.7 }}>
-                      <p><strong>1. Inbound from SAP (Push):</strong> When you release an order in <code>CO02</code>, SAP sends an HTTP <code>POST</code> to your Target MES URL with headers <code>X-SAP-API-KEY</code>, <code>X-SAP-Client: 100</code>, and <code>X-SAP-Signature</code> (HMAC-SHA256 of JSON body).</p>
-                      <p><strong>2. Pull Released Orders (Optional):</strong> <code>GET {API_BASE}/ext/orders/released</code> with header <code>X-SAP-API-KEY: {sm59.apiKey}</code></p>
-                      <p><strong>3. Get OAuth2 Bearer Token:</strong> <code>POST {API_BASE}/ext/oauth/token</code> with <code>{`{"client_id": "${sm59.apiKey}", "client_secret": "${sm59.hmacSecret}"}`}</code></p>
-                      <p><strong>4. Send Confirmation Back to SAP:</strong> <code>POST {API_BASE}/ext/confirmations</code> with header <code>X-SAP-API-KEY</code> and body <code>{`{"aufnr": "000100045001", "goodQty": 10, "scrapQty": 0}`}</code></p>
+                      <p><strong>1. Outbound Order Push (SAP → MES):</strong> Releasing an order in <code>CO02</code> sends an HTTP <code>POST</code> to your Target MES URL with <code>X-SAP-API-KEY</code>, <code>X-SAP-Client: 100</code>, and <code>X-SAP-Signature</code>.</p>
+                      <p><strong>2. Pull Released Orders:</strong> <code>GET {API_BASE}/ext/orders/released</code> (Header: <code>X-SAP-API-KEY: {sm59.apiKey}</code>)</p>
+                      <p><strong>3. Acknowledge Order Receipt (MES → SAP):</strong> <code>POST {API_BASE}/ext/acknowledgments</code> with <code>{`{"ManufacturingOrder": "000100045001", "MesWorkOrderId": "MES-WO-101", "Status": "RECEIVED_BY_MES", "Remarks": "Queued on Line 1"}`}</code></p>
+                      <p><strong>4. Send Work Report / Confirmation (MES → SAP):</strong> <code>POST {API_BASE}/ext/confirmations</code> with <code>{`{"ManufacturingOrder": "000100045001", "OrderOperation": "0010", "WorkCenter": "WC-STATOR-01", "ConfirmationYieldQuantity": 10, "ConfirmationScrapQuantity": 0, "MachineHours": 1.5, "OperatorId": "OP-12", "Remarks": "Batch OK"}`}</code></p>
                     </div>
                   </div>
                 </div>
@@ -779,86 +811,6 @@ export default function App() {
             </div>
           </div>
         </div>
-      )}
-
-      {/* === SYSTEM 2: BUILT-IN MES SIMULATOR === */}
-      {systemView === "MES" && (
-        <div className="mes-window">
-          <div className="mes-header">
-            <div>
-              <h2 style={{ color: "#2dd4bf" }}>Built-in MES Simulator — Factory Shop Floor</h2>
-              <p style={{ fontSize: 13, color: "#94a3b8" }}>
-                Local MES simulator for testing when your friend&apos;s MES is offline. Orders released in SAP arrive here via REST/IDoc/BAPI.
-              </p>
-            </div>
-            <button className="mes-btn-dark" onClick={() => setSystemView("SAP_GUI")}>← Switch Back to SAP ERP</button>
-          </div>
-
-          <div className="mes-grid-dark">
-            {mesOrders.length === 0 && (
-              <div className="mes-card-dark">
-                <h3>No Work Orders Received Yet</h3>
-                <p style={{ fontSize: 13, color: "#94a3b8", marginTop: 6 }}>Go to <strong>SAP ERP (CO02)</strong> and click <strong>Release &amp; Send</strong>.</p>
-              </div>
-            )}
-            {mesOrders.map((m) => {
-              const remaining = Math.max(0, m.targetQty - (m.completedQty + m.scrapQty));
-              const currentInput = mesInputs[m.aufnr] || { goodQty: Math.min(5, remaining), scrapQty: 0 };
-              return (
-                <div key={m.mesWorkOrderId} className="mes-card-dark">
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                    <h3>{m.mesWorkOrderId}</h3>
-                    <span className={`sap-badge ${m.shopFloorStatus === "COMPLETED" ? "badge-cnf" : "badge-rel"}`}>{m.shopFloorStatus}</span>
-                  </div>
-                  <p style={{ fontSize: 12, color: "#94a3b8", marginBottom: 4 }}>From SAP Order: <strong>{m.aufnr}</strong> · {m.matnr} ({m.maktx})</p>
-                  <p style={{ fontSize: 12, color: "#5eead4", marginBottom: 8 }}>Received via: <strong>{m.receivedVia}</strong> · Plant: <strong>{m.werks}</strong></p>
-                  <p style={{ fontSize: 13, marginBottom: 10 }}><strong>Progress:</strong> {m.completedQty} Good / {m.scrapQty} Scrap / {m.targetQty} Target (Remaining: {remaining})</p>
-
-                  <div style={{ marginBottom: 10 }}>
-                    <div style={{ fontSize: 11, textTransform: "uppercase", color: "#94a3b8", fontWeight: 700, marginBottom: 4 }}>Routing Operations Received from SAP</div>
-                    <div style={{ background: "#0f172a", border: "1px solid #334155", borderRadius: 4, padding: "6px 8px", fontSize: 12 }}>
-                      {(m.operations || []).map((op) => (
-                        <div key={op.vornr} style={{ display: "flex", justifyContent: "space-between", padding: "3px 0", borderBottom: "1px dashed #1e293b" }}>
-                          <span>{op.vornr} · {op.ltxa1} <code style={{ background: "#1e293b", color: "#38bdf8" }}>{op.arbpl}</code> ({op.stdTimeMin}m)</span>
-                          <span style={{ color: "#2dd4bf", fontWeight: 700 }}>{op.opStatus}</span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div style={{ marginBottom: 12 }}>
-                    <div style={{ fontSize: 11, textTransform: "uppercase", color: "#94a3b8", fontWeight: 700, marginBottom: 4 }}>BOM Components Required (from SAP)</div>
-                    <div style={{ background: "#0f172a", border: "1px solid #334155", borderRadius: 4, padding: "6px 8px", fontSize: 12 }}>
-                      {(m.components || []).map((c) => (
-                        <div key={c.posnr} style={{ display: "flex", justifyContent: "space-between", padding: "3px 0", borderBottom: "1px dashed #1e293b" }}>
-                          <span>{c.posnr} · {c.idnrk} ({c.maktx})</span>
-                          <strong>{c.requiredQty} {c.meins}</strong>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-
-                  {remaining > 0 ? (
-                    <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-                      <label style={{ fontSize: 12 }}>Good:</label>
-                      <input type="number" className="mes-input-dark" min="0" max={remaining} value={currentInput.goodQty}
-                        onChange={(e) => setMesInputs({ ...mesInputs, [m.aufnr]: { ...currentInput, goodQty: e.target.value } })} />
-                      <label style={{ fontSize: 12 }}>Scrap:</label>
-                      <input type="number" className="mes-input-dark" min="0" max={remaining} value={currentInput.scrapQty}
-                        onChange={(e) => setMesInputs({ ...mesInputs, [m.aufnr]: { ...currentInput, scrapQty: e.target.value } })} />
-                      <button className="mes-btn-dark" onClick={() => handleConfirmMes(m.aufnr, remaining)}>
-                        Send Confirmation to SAP (CONF21)
-                      </button>
-                    </div>
-                  ) : (
-                    <p style={{ fontSize: 12, color: "#4ade80", fontWeight: 700 }}>Completed &amp; Confirmed in SAP (Status: CNF)</p>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      )}
     </div>
   );
 }
