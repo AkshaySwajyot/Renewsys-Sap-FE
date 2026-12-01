@@ -68,6 +68,8 @@ export default function App() {
   const [idocs, setIdocs] = useState([]);
   const [workReports, setWorkReports] = useState([]);
   const [selectedDocnum, setSelectedDocnum] = useState(null);
+  const [selectedMatnr, setSelectedMatnr] = useState("FG-EV-MOTOR-100");
+  const [simQty, setSimQty] = useState(1);
 
   // Admin state (SM59, SU01, SM20)
   const [sm59, setSm59] = useState({ targetUrl: "", apiKey: "", hmacSecret: "" });
@@ -653,30 +655,160 @@ export default function App() {
                 </div>
               )}
 
-              {/* MM03 */}
-              {tcode === "MM03" && (
-                <div>
-                  {materials.map((m) => (
-                    <div key={m.matnr} className="sapgui-groupbox">
-                      <div className="sapgui-groupbox-title">Material: {m.matnr} — {m.maktx} (Type: {m.mtart}, Plant: {m.werks})</div>
-                      <p style={{ fontSize: 12, fontWeight: 700, marginBottom: 4 }}>Bill of Materials (STPO):</p>
-                      <table className="alv-table" style={{ marginBottom: 10 }}>
-                        <thead><tr><th>Item</th><th>Component</th><th>Description</th><th>Qty</th><th>UoM</th></tr></thead>
-                        <tbody>
-                          {m.bom.map((b) => <tr key={b.posnr}><td>{b.posnr}</td><td>{b.idnrk}</td><td>{b.maktx}</td><td>{b.menge}</td><td>{b.meins}</td></tr>)}
-                        </tbody>
-                      </table>
-                      <p style={{ fontSize: 12, fontWeight: 700, marginBottom: 4 }}>Routing Operations (PLPO):</p>
-                      <table className="alv-table">
-                        <thead><tr><th>Op</th><th>Work Center</th><th>Operation Description</th><th>Std Time (min)</th></tr></thead>
-                        <tbody>
-                          {m.routing.map((r) => <tr key={r.vornr}><td>{r.vornr}</td><td>{r.arbpl}</td><td>{r.ltxa1}</td><td>{r.stdTimeMin}</td></tr>)}
-                        </tbody>
-                      </table>
+              {/* MM03: VISUAL MATERIAL MASTER, BOM & ROUTING */}
+              {tcode === "MM03" && (() => {
+                const activeMat = materials.find((m) => m.matnr === selectedMatnr) || materials[0];
+                const qty = Math.max(1, Number(simQty) || 1);
+                const totalCycleMin = activeMat
+                  ? activeMat.routing.reduce((sum, r) => sum + Number(r.stdTimeMin || 0), 0)
+                  : 0;
+
+                return (
+                  <div>
+                    {/* Product Selector Bar */}
+                    <div className="sapgui-groupbox">
+                      <div className="sapgui-groupbox-title">
+                        MM03 / CS03 / CA03 — Select a Finished Product to Inspect Its Recipe (BOM) &amp; Steps (Routing)
+                      </div>
+                      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", justifyContent: "space-between" }}>
+                        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                          {materials.map((m) => (
+                            <button
+                              key={m.matnr}
+                              className={`sapgui-btn ${activeMat?.matnr === m.matnr ? "sapgui-btn-primary" : ""}`}
+                              onClick={() => setSelectedMatnr(m.matnr)}
+                            >
+                              {m.maktx} (<code>{m.matnr}</code>)
+                            </button>
+                          ))}
+                        </div>
+                        <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12 }}>
+                          <label><strong>Simulate Order Qty:</strong></label>
+                          <input
+                            type="number"
+                            min="1"
+                            max="500"
+                            className="sapgui-input"
+                            style={{ width: 70 }}
+                            value={simQty}
+                            onChange={(e) => setSimQty(e.target.value)}
+                          />
+                          <span>{activeMat?.meins || "EA"}</span>
+                        </div>
+                      </div>
                     </div>
-                  ))}
-                </div>
-              )}
+
+                    {activeMat && (
+                      <>
+                        {/* Summary Banner: What is Material Master? */}
+                        <div className="sapgui-groupbox" style={{ background: "#ffffff", borderLeft: "4px solid #0a6ed1" }}>
+                          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
+                            <div>
+                              <div style={{ fontSize: 15, fontWeight: 700, color: "#0b335c" }}>
+                                {activeMat.maktx} <code style={{ fontSize: 12 }}>{activeMat.matnr}</code>
+                              </div>
+                              <div style={{ fontSize: 12, color: "#475569", marginTop: 4 }}>
+                                <strong>Material Master (MARA):</strong> Type <code>{activeMat.mtart}</code> (Finished Good) · Plant <code>{activeMat.werks}</code> · Main Line <code>{activeMat.workCenter}</code> · Unit <code>{activeMat.meins}</code>
+                              </div>
+                            </div>
+                            <button
+                              className="sapgui-btn sapgui-btn-primary"
+                              onClick={() => {
+                                setForm({ ...form, matnr: activeMat.matnr, gamng: qty });
+                                setTcode("CO01");
+                              }}
+                            >
+                              + Create Production Order for {qty} {activeMat.meins} (CO01)
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* Side-by-Side: BOM (Parts Needed) vs Routing (Assembly Steps) */}
+                        <div className="split-pane" style={{ gridTemplateColumns: "1fr 1fr" }}>
+                          {/* LEFT: BILL OF MATERIALS */}
+                          <div className="sapgui-groupbox">
+                            <div className="sapgui-groupbox-title">
+                              1. Bill of Materials — BOM (CS03 / STPO): &quot;What Parts Are Needed?&quot;
+                            </div>
+                            <p style={{ fontSize: 12, color: "#475569", marginBottom: 10 }}>
+                              Like a cooking recipe. To build <strong>{qty} {activeMat.meins}</strong> of <strong>{activeMat.maktx}</strong>, MES must issue these parts:
+                            </p>
+                            <table className="alv-table">
+                              <thead>
+                                <tr>
+                                  <th>Item</th>
+                                  <th>Part / Component</th>
+                                  <th>Type</th>
+                                  <th>Per 1 Unit</th>
+                                  <th>Total for {qty}</th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {activeMat.bom.map((b) => (
+                                  <tr key={b.posnr}>
+                                    <td>{b.posnr}</td>
+                                    <td>
+                                      <strong>{b.maktx}</strong>
+                                      <div style={{ fontSize: 11, color: "#475569" }}><code>{b.idnrk}</code></div>
+                                    </td>
+                                    <td>
+                                      <span className={`sap-badge ${b.idnrk.startsWith("SFG") ? "badge-rel" : "badge-crtd"}`}>
+                                        {b.idnrk.startsWith("SFG") ? "Semi-Fin" : "Raw"}
+                                      </span>
+                                    </td>
+                                    <td>{b.menge} {b.meins}</td>
+                                    <td><strong style={{ color: "#0a6ed1" }}>{b.menge * qty} {b.meins}</strong></td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+
+                          {/* RIGHT: ROUTING OPERATIONS */}
+                          <div className="sapgui-groupbox">
+                            <div className="sapgui-groupbox-title">
+                              2. Routing — Work Steps (CA03 / PLPO): &quot;How &amp; Where Is It Built?&quot;
+                            </div>
+                            <p style={{ fontSize: 12, color: "#475569", marginBottom: 10 }}>
+                              The exact factory steps &amp; machines. Total time: <strong>{totalCycleMin} min/unit</strong> (<strong>{totalCycleMin * qty} min</strong> for {qty} {activeMat.meins}).
+                            </p>
+                            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                              {activeMat.routing.map((r, idx) => (
+                                <div
+                                  key={r.vornr}
+                                  style={{
+                                    background: "#ffffff",
+                                    border: "1px solid #b5c8dc",
+                                    borderLeft: "4px solid #0a6ed1",
+                                    padding: "8px 10px",
+                                    fontSize: 12,
+                                    display: "flex",
+                                    justifyContent: "space-between",
+                                    alignItems: "center"
+                                  }}
+                                >
+                                  <div>
+                                    <div style={{ fontWeight: 700, color: "#0b335c" }}>
+                                      Step {idx + 1} (Op {r.vornr}): {r.ltxa1}
+                                    </div>
+                                    <div style={{ fontSize: 11, color: "#475569", marginTop: 2 }}>
+                                      Work Center / Station: <code>{r.arbpl}</code>
+                                    </div>
+                                  </div>
+                                  <div style={{ textAlign: "right" }}>
+                                    <div style={{ fontWeight: 700, color: "#0a6ed1" }}>{r.stdTimeMin * qty} min</div>
+                                    <div style={{ fontSize: 10, color: "#64748b" }}>({r.stdTimeMin}m / unit)</div>
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                );
+              })()}
 
               {/* WE02 */}
               {tcode === "WE02" && (
