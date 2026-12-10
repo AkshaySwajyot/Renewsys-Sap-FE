@@ -18,17 +18,27 @@ import {
 } from "lucide-react";
 import "./App.css";
 
-const rawSapApiBase = (
-  import.meta.env.VITE_API_BASE_URL ||
-  import.meta.env.VITE_API_URL ||
-  (import.meta.env.PROD
-    ? "https://renewsyssap.hub.swajyot.co.in:8099/api"
-    : "http://localhost:8080/api")
-)
-  .trim()
-  .replace(/\/+$/, "");
+const pickSapApiBase = () => {
+  const candidates = [
+    import.meta.env.VITE_API_BASE_URL,
+    import.meta.env.VITE_API_URL,
+  ]
+    .map((v) => (v || "").trim().replace(/\/+$/, ""))
+    .filter(Boolean);
 
-const API_BASE = rawSapApiBase.endsWith("/api") ? rawSapApiBase : `${rawSapApiBase}/api`;
+  if (import.meta.env.PROD) {
+    const nonLocal = candidates.find(
+      (u) => !/^https?:\/\/(localhost|127\.0\.0\.1)(:|\/|$)/i.test(u)
+    );
+    const chosen = nonLocal || "https://renewsyssap.hub.swajyot.co.in:8099/api";
+    return chosen.endsWith("/api") ? chosen : `${chosen}/api`;
+  }
+
+  const chosen = candidates[0] || "http://localhost:8080/api";
+  return chosen.endsWith("/api") ? chosen : `${chosen}/api`;
+};
+
+const API_BASE = pickSapApiBase();
 
 const TCODE_MAP = {
   "": "SMEN",
