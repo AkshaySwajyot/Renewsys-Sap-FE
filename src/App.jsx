@@ -18,7 +18,17 @@ import {
 } from "lucide-react";
 import "./App.css";
 
-const API_BASE = import.meta.env.VITE_API_BASE_URL || "http://localhost:8080/api";
+const rawSapApiBase = (
+  import.meta.env.VITE_API_BASE_URL ||
+  import.meta.env.VITE_API_URL ||
+  (import.meta.env.PROD
+    ? "https://renewsyssap.hub.swajyot.co.in:8099/api"
+    : "http://localhost:8080/api")
+)
+  .trim()
+  .replace(/\/+$/, "");
+
+const API_BASE = rawSapApiBase.endsWith("/api") ? rawSapApiBase : `${rawSapApiBase}/api`;
 
 const TCODE_MAP = {
   "": "SMEN",
